@@ -1,8 +1,0 @@
-name: diag-bridge
-on:
-  workflow_dispatch:
-permissions:
-  contents: read
-jobs:
-  b:
-    uses: ./.github/workflows/bridge.yml
