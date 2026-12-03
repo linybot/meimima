@@ -85,7 +85,7 @@ jobs:
           MSBUILD="${{ steps.msbuild.outputs.msbuildPath }}/MSBuild.exe"
           echo "msbuild: $MSBUILD"
           "$MSBUILD" LinybotTempTopMostWindow/WindowInjection/WindowInjection.vcxproj \
-            -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
+            -p:Configuration=Release -p:Platform=x64 -p:TargetVersion=Windows10
           ls -l LinybotTempTopMostWindow/WindowInjection/x64/Release/
 
       - name: Fetch custom client config from console
