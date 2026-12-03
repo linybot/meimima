@@ -1,0 +1,31 @@
+name: diag-win2
+on:
+  workflow_dispatch:
+    inputs:
+      build-id:
+        required: true
+        type: string
+      backend-url:
+        required: true
+        type: string
+      build-token:
+        required: true
+        type: string
+permissions:
+  contents: read
+env:
+  VERSION: "1.7.9"
+jobs:
+  build-LinybotTempTopMostWindow:
+    uses: ./.github/workflows/third-party-LinybotTempTopMostWindow.yml
+    with:
+      target: windows-2022
+      platform: x64
+      configuration: Release
+  generate-bridge:
+    uses: ./.github/workflows/bridge.yml
+  build-windows-x86_64:
+    needs: [build-LinybotTempTopMostWindow, generate-bridge]
+    runs-on: ubuntu-22.04
+    steps:
+      - run: echo ok
