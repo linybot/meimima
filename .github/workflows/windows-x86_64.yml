@@ -46,18 +46,11 @@ env:
   VERSION: "1.7.9"
 
 jobs:
-  build-LinybotTempTopMostWindow:
-    uses: ./.github/workflows/third-party-LinybotTempTopMostWindow.yml
-    with:
-      target: windows-2022
-      platform: x64
-      configuration: Release
-
   generate-bridge:
     uses: ./.github/workflows/bridge.yml
 
   build-windows-x86_64:
-    needs: [build-LinybotTempTopMostWindow, generate-bridge]
+    needs: [generate-bridge]
     runs-on: windows-2022
     steps:
       - name: Export GitHub Actions cache environment variables
@@ -77,6 +70,18 @@ jobs:
         with:
           name: bridge-artifact
           path: ./
+
+      - name: Build LinybotTempTopMostWindow
+        shell: bash
+        run: |
+          git clone https://github.com/rustdesk-org/RustDeskTempTopMostWindow LinybotTempTopMostWindow
+          cd LinybotTempTopMostWindow
+          git checkout ecd8d6a139eee76845ea66423fb739af450fda90
+          cd ..
+          MSBUILD=$(vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | head -n1)
+          echo "msbuild: $MSBUILD"
+          "$MSBUILD" LinybotTempTopMostWindow/WindowInjection/WindowInjection.vcxproj \
+            -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
 
       - name: Fetch custom client config from console
         if: ${{ inputs.backend-url != '' }}
@@ -101,12 +106,13 @@ jobs:
           architecture: x64
 
       - name: Replace engine with custom flutter engine
+        shell: pwsh
         run: |
           flutter doctor -v
           flutter precache --windows
           Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
           Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
-          mv -Force windows-x64-release/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
+          Move-Item -Force windows-x64-release/* C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
 
       - name: Patch flutter
         shell: bash
@@ -138,6 +144,7 @@ jobs:
       - name: Install vcpkg dependencies
         env:
           VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+        shell: bash
         run: |
           if ! $VCPKG_ROOT/vcpkg \
             install \
@@ -152,7 +159,6 @@ jobs:
             done
             exit 1
           fi
-        shell: bash
 
       - name: Build linybot
         shell: pwsh
@@ -167,6 +173,8 @@ jobs:
           Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat" -ErrorAction SilentlyContinue
           Move-Item -Force .\usbmmidd_v2 ./linybot
 
+          Copy-Item -Force .\LinybotTempTopMostWindow\WindowInjection\x64\Release\WindowInjection.dll .\linybot\WindowInjection.dll
+
           try {
             Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/rustdesk_printer_driver_v4-1.4.zip -OutFile rustdesk_printer_driver_v4-1.4.zip
             Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/printer_driver_adapter.zip -OutFile printer_driver_adapter.zip
@@ -179,22 +187,16 @@ jobs:
             Write-Host "Ignore the printer driver error."
           }
 
-      - name: Download LinybotTempTopMostWindow artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: topmostwindow-artifacts-x64
-          path: "./linybot"
-
       - name: find Runner.res
         continue-on-error: true
         shell: bash
         run: |
-          runner_res=$(find . -name "Runner.res");
-          if [ "$runner_res" == "" ]; then
-            echo "Runner.res: not found";
+          runner_res=$(find ./flutter -name "Runner.res" | head -n1)
+          if [ -z "$runner_res" ]; then
+            echo "Runner.res: not found"
           else
-            echo "Runner.res: $runner_res";
-            cp $runner_res ./libs/portable/Runner.res;
+            echo "Runner.res: $runner_res"
+            cp "$runner_res" ./libs/portable/Runner.res
           fi
 
       - name: Build self-extracted executable
@@ -205,7 +207,7 @@ jobs:
           pushd ./libs/portable
           pip3 install -r requirements.txt
           export CARGO_TARGET_DIR="$PWD/target"
-          python3 ./generate.py -f ../../linybot/ -o . -e ../../linybot/linybot.exe
+          python3 ./generate.py -f ../../linybot/ -o . -e linybot.exe
           ls -l data.bin
           popd
           PACKER=""
