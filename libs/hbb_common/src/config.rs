@@ -116,15 +116,7 @@ const CHARS: &[char] = &[
 
 pub const RENDEZVOUS_SERVERS: &[&str] = &["linybot.top", "rust.linybot.top"];
 pub const RS_PUB_KEY: &str = "SWFEQJB82kMjR8xauUbYo72nnoLIlmVt661YfpDO2Nw=";
-pub const DEFAULT_PERMANENT_PASSWORD: &str = "Admin123..";
-/// Salt of the built-in preset permanent password. The password itself is never
-/// stored in plaintext any more (only its hash), so the fixed password of this
-/// build is injected as a preset: `get_preset_password_storage_and_salt()`
-/// falls back to it whenever no preset is shipped through custom client hard
-/// settings and the user has not set a local password. Every platform (the
-/// Android service included, which never runs the desktop pre-set routine)
-/// then reports the password as set and authenticates `DEFAULT_PERMANENT_PASSWORD`.
-pub const DEFAULT_PERMANENT_PASSWORD_SALT: &str = "duojiedian-preset-salt-v1";
+
 
 /// Key of the "Allow remote configuration modification" checkbox.
 pub const ALLOW_REMOTE_CONFIG_MODIFICATION_KEY: &str = "allow-remote-config-modification";
@@ -1642,9 +1634,9 @@ impl Config {
         if !local_storage.is_empty() {
             return false;
         }
-        // [duojiedian] The built-in fixed password is not a "preset password"
-        // shipped by a custom client build, so it must not trigger the preset
-        // password security banner.
+        // [duojiedian] Only a password shipped through custom client hard
+        // settings counts as a preset password, so a locally set password
+        // never triggers the preset password security banner.
         let shipped = HARD_SETTINGS
             .read()
             .unwrap()
@@ -1655,31 +1647,11 @@ impl Config {
     }
 
     pub fn get_preset_password_storage_and_salt() -> (String, String) {
-        let (storage, salt) = {
-            let hard_settings = HARD_SETTINGS.read().unwrap();
-            (
-                hard_settings.get("password").cloned().unwrap_or_default(),
-                hard_settings.get("salt").cloned().unwrap_or_default(),
-            )
-        };
-        if !storage.is_empty() {
-            return (storage, salt);
-        }
-        // [duojiedian] Built-in fixed password when no preset is shipped through
-        // custom client hard settings: hash `DEFAULT_PERMANENT_PASSWORD` with a
-        // fixed salt so it behaves exactly like a shipped preset on every
-        // platform, including Android where the desktop pre-set routine never runs.
-        lazy_static::lazy_static! {
-            static ref BUILTIN_PRESET_PASSWORD: (String, String) = {
-                let salt = DEFAULT_PERMANENT_PASSWORD_SALT.to_owned();
-                let h1 = compute_permanent_password_h1(DEFAULT_PERMANENT_PASSWORD, &salt);
-                (
-                    encode_permanent_password_storage_from_h1(&h1),
-                    salt,
-                )
-            };
-        }
-        BUILTIN_PRESET_PASSWORD.clone()
+        let hard_settings = HARD_SETTINGS.read().unwrap();
+        (
+            hard_settings.get("password").cloned().unwrap_or_default(),
+            hard_settings.get("salt").cloned().unwrap_or_default(),
+        )
     }
 
     pub fn get_effective_permanent_password_salt() -> String {
