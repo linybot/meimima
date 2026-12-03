@@ -1,0 +1,19 @@
+name: diag-win3
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  topmostwindow:
+    uses: ./.github/workflows/third-party-LinybotTempTopMostWindow.yml
+    with:
+      target: windows-2022
+      platform: x64
+      configuration: Release
+  generate-bridge:
+    uses: ./.github/workflows/bridge.yml
+  buildwin:
+    needs: [topmostwindow, generate-bridge]
+    runs-on: ubuntu-22.04
+    steps:
+      - run: echo ok
