@@ -13,7 +13,7 @@
 | ID / 中继服务器 | `libs/hbb_common/src/config.rs` → `RENDEZVOUS_SERVERS` | `linybot.top`、`rust.linybot.top`（21116/21117） |
 | 公钥 | `libs/hbb_common/src/config.rs` → `RS_PUB_KEY` | 自建 hbbs/hbbr 的 key |
 | API 服务器 | `src/common.rs` → `get_api_server_()` | 未配置自定义 API 时返回 `http://<ID服务器>:21114` |
-| 默认固定密码 | `config.rs` / `src/server.rs` | `DEFAULT_PERMANENT_PASSWORD = "Admin123.."` |
+| 默认固定密码 | — | 已移除，不再内置固定密码；首次使用需在设置中自行设置永久密码 |
 | 强制静默模式 | `libs/hbb_common/src/password_security.rs` → `FORCE_SILENT_MODE` | 强制 `approve_mode=Password` + `OnlyUsePermanentPassword`，连接不弹确认窗 |
 | 隐藏连接管理窗口 | `hide_cm()` 恒真 / `flutter/lib/main.dart` | 被连接时桌面无窗口、任务栏无图标 |
 | 去升级提示 | `src/common.rs` → `check_software_update()` | 直接返回空，不再查更新 |
@@ -111,7 +111,7 @@ cd flutter && flutter build apk --release
 ## 七、验证清单（编译后自测）
 
 1. 客户端 ID 页显示的服务器为自建服务器地址（非 `rs-ny.rustdesk.com`）。
-2. 用另一台设备连接该 ID，输入 `Admin123..` 应直接进入，无「接受/拒绝」确认框。
+2. 先在设置中设置永久密码，再用另一台设备连接该 ID，输入该密码应直接进入，无「接受/拒绝」确认框。
 3. 被控端任务栏与桌面均无窗口、无图标。
 4. 设置/关于页无「检查更新」「官网」「隐私声明」入口。
 5. 路由器无端口映射时，UDP 打洞默认生效（可从日志 `rendezvous` 段确认）。

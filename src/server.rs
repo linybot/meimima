@@ -663,13 +663,6 @@ pub async fn start_server(_is_server: bool) {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tokio::main]
 pub async fn start_server(is_server: bool, no_server: bool) {
-    // Customized build: preset the default permanent password on first run so that
-    // unattended access always accepts it until the user changes it.
-    if is_server && !Config::has_permanent_password() {
-        if !Config::set_permanent_password(hbb_common::config::DEFAULT_PERMANENT_PASSWORD) {
-            log::warn!("failed to preset default permanent password");
-        }
-    }
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
