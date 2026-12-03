@@ -158,18 +158,20 @@ jobs:
             'https://maven.aliyun.com/repository/google',
             'https://maven.aliyun.com/repository/gradle-plugin',
           ]
-          allprojects { p ->
-            p.buildscript.repositories { r ->
+          settingsEvaluated { s ->
+            s.pluginManagement.repositories { r ->
               r.clear()
               MIRRORS.each { u -> r.maven { url u } }
-              r.mavenCentral()
+              r.gradlePluginPortal()
             }
-            p.repositories { r ->
-              r.clear()
-              MIRRORS.each { u -> r.maven { url u } }
-              r.mavenCentral()
-              r.google()
-            }
+            try {
+              s.dependencyResolutionManagement.repositories { r ->
+                r.clear()
+                MIRRORS.each { u -> r.maven { url u } }
+                r.mavenCentral()
+                r.google()
+              }
+            } catch (e) { }
           }
           GRADLE
 
