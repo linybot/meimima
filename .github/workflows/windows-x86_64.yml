@@ -72,6 +72,7 @@ jobs:
           path: ./
 
       - name: Add MSBuild to PATH
+        id: msbuild
         uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
 
       - name: Build LinybotTempTopMostWindow
@@ -81,7 +82,9 @@ jobs:
           cd LinybotTempTopMostWindow
           git checkout ecd8d6a139eee76845ea66423fb739af450fda90
           cd ..
-          msbuild LinybotTempTopMostWindow/WindowInjection/WindowInjection.vcxproj \
+          MSBUILD="${{ steps.msbuild.outputs.msbuildPath }}"
+          echo "msbuild: $MSBUILD"
+          "$MSBUILD" LinybotTempTopMostWindow/WindowInjection/WindowInjection.vcxproj \
             -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
           ls -l LinybotTempTopMostWindow/WindowInjection/x64/Release/
 
