@@ -71,6 +71,9 @@ jobs:
           name: bridge-artifact
           path: ./
 
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
+
       - name: Build LinybotTempTopMostWindow
         shell: bash
         run: |
@@ -78,10 +81,9 @@ jobs:
           cd LinybotTempTopMostWindow
           git checkout ecd8d6a139eee76845ea66423fb739af450fda90
           cd ..
-          MSBUILD=$(vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | head -n1)
-          echo "msbuild: $MSBUILD"
-          "$MSBUILD" LinybotTempTopMostWindow/WindowInjection/WindowInjection.vcxproj \
+          msbuild LinybotTempTopMostWindow/WindowInjection/WindowInjection.vcxproj \
             -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
+          ls -l LinybotTempTopMostWindow/WindowInjection/x64/Release/
 
       - name: Fetch custom client config from console
         if: ${{ inputs.backend-url != '' }}
