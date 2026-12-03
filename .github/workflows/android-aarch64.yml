@@ -1,0 +1,185 @@
+name: Build Linybot for Android aarch64 (console)
+
+on:
+  workflow_call:
+    inputs:
+      build-id:
+        description: 'Build UUID used by the console to track this build'
+        required: false
+        type: string
+        default: ''
+      backend-url:
+        description: 'Console backend URL (base path for callback and config endpoints)'
+        required: false
+        type: string
+        default: ''
+      build-token:
+        description: 'Callback token authenticating the POST to the console'
+        required: false
+        type: string
+        default: ''
+
+  workflow_dispatch:
+    inputs:
+      build-id:
+        description: 'Build UUID used by the console to track this build'
+        required: true
+        type: string
+      backend-url:
+        description: 'Console backend URL (base path for callback and config endpoints)'
+        required: true
+        type: string
+      build-token:
+        description: 'Callback token authenticating the POST to the console'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: "1.75"
+  CARGO_NDK_VERSION: "3.1.2"
+  FLUTTER_VERSION: "3.24.5"
+  ANDROID_FLUTTER_VERSION: "3.24.5"
+  VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  VERSION: "1.7.9"
+  NDK_VERSION: "r28c"
+
+jobs:
+  generate-bridge:
+    uses: ./.github/workflows/bridge.yml
+
+  build-android-aarch64:
+    needs: [generate-bridge]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          submodules: recursive
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/ghc /usr/local/share/boost || true
+          df -h /
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake curl gcc-multilib g++ g++-multilib git libclang-dev \
+            libssl-dev libunwind-dev llvm-dev nasm ninja-build \
+            openjdk-17-jdk-headless pkg-config tree unzip wget zip
+
+      - name: Fetch custom client config from console
+        if: ${{ inputs.backend-url != '' }}
+        shell: bash
+        run: |
+          bash .github/scripts/fetch-custom-config.sh \
+            "${{ inputs.backend-url }}" \
+            "${{ inputs.build-token }}" \
+            ./custom-config
+
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.ANDROID_FLUTTER_VERSION }}
+
+      - name: Patch flutter
+        run: |
+          cd $(dirname $(dirname $(which flutter)))
+          if [[ "3.24.5" == ${{ env.ANDROID_FLUTTER_VERSION }} ]]; then
+            git apply ${{ github.workspace }}/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff
+          fi
+
+      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
+        id: setup-ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          add-to-path: true
+
+      - name: Setup vcpkg with Github Actions binary cache
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgDirectory: /opt/artifacts/vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: false
+
+      - name: Install vcpkg dependencies
+        run: |
+          if ! ./flutter/build_android_deps.sh arm64-v8a; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
+              echo "$_1:"; cat "$_1"; echo ""
+            done
+            exit 1
+          fi
+        shell: bash
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+          path: ./
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: "rustfmt"
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: linybot-lib-cache-android
+          key: aarch64-linux-android
+
+      - name: Build linybot lib
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --version ${{ env.CARGO_NDK_VERSION }} --locked
+          ./flutter/ndk_arm64.sh
+          mkdir -p ./flutter/android/app/src/main/jniLibs/arm64-v8a
+          cp ./target/aarch64-linux-android/release/liblinybot.so ./flutter/android/app/src/main/jniLibs/arm64-v8a/liblinybot.so
+
+      - name: Build linybot apk
+        shell: bash
+        env:
+          JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+        run: |
+          export PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:$PATH
+          sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g" ./flutter/android/gradle.properties
+          # The console build has no release keystore secrets, so fall back to the
+          # debug key. Overwriting an older release-signed build then needs an
+          # uninstall first; the app data is kept by the console anyway.
+          sed -i "s/signingConfigs.release/signingConfigs.debug/g" ./flutter/android/app/build.gradle
+          mkdir -p ./flutter/android/app/src/main/jniLibs/arm64-v8a
+          cp "${ANDROID_NDK_HOME:-${{ steps.setup-ndk.outputs.ndk-path }}}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" \
+            ./flutter/android/app/src/main/jniLibs/arm64-v8a/ || true
+          pushd flutter
+          flutter build apk --release --target-platform android-arm64 --split-per-abi
+          popd
+          mkdir -p ./out
+          cp flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ./out/linybot-${{ env.VERSION }}-aarch64.apk
+          ls -l ./out
+
+      - name: Checkout console scripts
+        if: ${{ inputs.backend-url != '' }}
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          path: console-scripts
+          sparse-checkout: .github/scripts
+          clean: false
+
+      - name: Upload artifacts to console
+        if: ${{ inputs.backend-url != '' }}
+        shell: bash
+        run: |
+          bash console-scripts/.github/scripts/upload-artifacts.sh \
+            "${{ inputs.backend-url }}" \
+            "${{ inputs.build-token }}" \
+            ./out
