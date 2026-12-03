@@ -82,7 +82,7 @@ jobs:
           cd LinybotTempTopMostWindow
           git checkout ecd8d6a139eee76845ea66423fb739af450fda90
           cd ..
-          MSBUILD="${{ steps.msbuild.outputs.msbuildPath }}"
+          MSBUILD="${{ steps.msbuild.outputs.msbuildPath }}/MSBuild.exe"
           echo "msbuild: $MSBUILD"
           "$MSBUILD" LinybotTempTopMostWindow/WindowInjection/WindowInjection.vcxproj \
             -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
