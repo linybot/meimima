@@ -149,6 +149,30 @@ jobs:
           mkdir -p ./flutter/android/app/src/main/jniLibs/arm64-v8a
           cp ./target/aarch64-linux-android/release/liblinybot.so ./flutter/android/app/src/main/jniLibs/arm64-v8a/liblinybot.so
 
+      - name: Use Maven mirrors for Gradle
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/init.gradle <<'GRADLE'
+          def MIRRORS = [
+            'https://maven.aliyun.com/repository/public',
+            'https://maven.aliyun.com/repository/google',
+            'https://maven.aliyun.com/repository/gradle-plugin',
+          ]
+          allprojects { p ->
+            p.buildscript.repositories { r ->
+              r.clear()
+              MIRRORS.each { u -> r.maven { url u } }
+              r.mavenCentral()
+            }
+            p.repositories { r ->
+              r.clear()
+              MIRRORS.each { u -> r.maven { url u } }
+              r.mavenCentral()
+              r.google()
+            }
+          }
+          GRADLE
+
       - name: Build linybot apk
         shell: bash
         env:
