@@ -954,7 +954,22 @@ pub async fn rendezvous_servers_by_health() -> Vec<String> {
     // The account pin comes first: a signed-in controller must dial the node
     // that owns its account, even when `custom-rendezvous-server` still holds a
     // node picked before the login.
-    let account_pin = account_node_pin();
+    // A node picked by the user in the node picker outranks the account pin:
+    // the picker is an explicit instruction about which rendezvous node to
+    // dial, and the login must not silently move the client to the node that
+    // answered first. The account pin still wins when no node was picked.
+    let manual = manual_node_pin();
+    if !manual.is_empty() {
+        if let Some(idx) = order.iter().position(|h| normalize_node(h) == manual) {
+            let node = order.remove(idx);
+            order.insert(0, node);
+        }
+    }
+    let account_pin = if manual.is_empty() {
+        account_node_pin()
+    } else {
+        String::new()
+    };
     if !account_pin.is_empty() {
         // The node that owns the signed-in account is dialled first even when
         // the probe rates it degraded: a slow or briefly failing handshake must
