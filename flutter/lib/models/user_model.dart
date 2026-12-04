@@ -255,23 +255,23 @@ class UserModel {
       candidates.add(u);
     }
 
-    // [duojiedian] A node the user picked in the node picker outranks every
-    // remembered node. Signing in on that node is the whole point of picking
-    // it: trying the account node first made the login succeed elsewhere and
-    // then drag the picker back, which looked like the login "jumped away"
-    // from the selected node. A manual pick is therefore tried first, and the
-    // node itself never changes underneath the user.
-    if (manual.isNotEmpty) {
-      // Try the picked node itself first, then fall back to the shared
-      // account console so an account that only exists on one console can
-      // still sign in while the picked rendezvous node stays selected.
-      candidates.add('http://$manual:21114');
-      candidates.add('https://$manual');
-      add(primary);
-      for (final node in _deployNodes) {
-        add('http://$node:21114');
-        add('https://$node');
-      }
+    // [duojiedian] The node the user picked — in the node picker or in the
+    // server settings — owns the account being typed, so the login goes to
+    // that node and only that node. Falling back to another console used to
+    // sign the user in there and then drag the client over to it, which is
+    // exactly the "account is correct on node B but the client jumps back to
+    // node A" symptom. Every hbbs keeps its own account database, so a
+    // rejection on the picked node must be reported as-is instead of being
+    // replaced by a silent login somewhere else.
+    final custom =
+        (await bind.mainGetOption(key: 'custom-rendezvous-server')).trim();
+    final customHost = _hostOf(custom);
+    final picked = manual.isNotEmpty
+        ? manual
+        : (_deployNodes.contains(customHost) ? customHost : '');
+    if (picked.isNotEmpty) {
+      candidates.add('http://$picked:21114');
+      candidates.add('https://$picked');
     } else {
       // No manual pick: the account node first (http + https), then every
       // other deployment node, then whatever API server is configured.
@@ -332,28 +332,29 @@ class UserModel {
   /// Pin every node-dependent setting to the node that accepted the account,
   /// so the client keeps dialling it and the API calls carry a valid token.
   Future<void> _rememberAccountNode(String url) async {
-    final host = Uri.parse(url).host;
+    final uri = Uri.parse(url);
+    final host = uri.host;
     if (host.isEmpty) return;
     _nodesWithoutAccount.remove(host);
+    // [duojiedian] Lock the whole client to the node that just accepted the
+    // account. The rendezvous node, the node shown in the picker and the API
+    // server must all name the same console: leaving any of them on another
+    // node is what makes a successful login look like it "jumped away" right
+    // after signing in.
     await bind.mainSetOption(key: 'account-node-pin', value: host);
-    final manual = (await bind.mainGetOption(key: 'manual-node-pin')).trim();
-    // [duojiedian] A node picked by the user survives the login. Erasing the
-    // pick here is what made the client "jump away": the account was created
-    // on this console, the pin was rewritten, and the picker immediately
-    // moved to the node that answered instead of the node that was chosen.
-    if (manual.isEmpty) {
-      final custom = (await bind.mainGetOption(key: 'custom-rendezvous-server')).trim();
-      if (custom.isNotEmpty && _hostOf(custom) != host) {
-        await bind.mainSetOption(key: 'custom-rendezvous-server', value: '');
-        await bind.mainSetOption(key: 'relay-server', value: '');
-      }
+    if (_deployNodes.contains(host)) {
+      await bind.mainSetOption(key: 'manual-node-pin', value: host);
+      await bind.mainSetOption(key: 'custom-rendezvous-server', value: host);
+      final apiUrl =
+          uri.hasPort ? '${uri.scheme}://${uri.host}:${uri.port}' : url;
+      await bind.mainSetOption(key: 'api-server', value: apiUrl);
+      return;
     }
-    // A leftover API server pointing at another deployment node would answer
-    // "not signed in" for a token issued by this node.
+    // Signed in on a console outside the deployment: drop a leftover API
+    // server that belongs to a deployment node, it would answer "not signed
+    // in" for a token issued elsewhere.
     final api = (await bind.mainGetOption(key: 'api-server')).trim();
-    if (api.isNotEmpty &&
-        _deployNodes.contains(_hostOf(api)) &&
-        _hostOf(api) != host) {
+    if (api.isNotEmpty && _deployNodes.contains(_hostOf(api))) {
       await bind.mainSetOption(key: 'api-server', value: '');
     }
   }
