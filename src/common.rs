@@ -958,14 +958,18 @@ pub async fn rendezvous_servers_by_health() -> Vec<String> {
     // the picker is an explicit instruction about which rendezvous node to
     // dial, and the login must not silently move the client to the node that
     // answered first. The account pin still wins when no node was picked.
-    let manual = manual_node_pin();
-    if !manual.is_empty() {
-        if let Some(idx) = order.iter().position(|h| normalize_node(h) == manual) {
+    // `custom-rendezvous-server` is the node the settings screen and the node
+    // picker show as the current node, so it is an explicit pick as well:
+    // dialling a different node while the UI keeps naming this one is what
+    // looks like "the client jumps to the other node" after a login.
+    let pick = explicit_node_pick();
+    if !pick.is_empty() {
+        if let Some(idx) = order.iter().position(|h| normalize_node(h) == pick) {
             let node = order.remove(idx);
             order.insert(0, node);
         }
     }
-    let account_pin = if manual.is_empty() {
+    let account_pin = if pick.is_empty() {
         account_node_pin()
     } else {
         String::new()
@@ -978,17 +982,6 @@ pub async fn rendezvous_servers_by_health() -> Vec<String> {
         if let Some(idx) = order.iter().position(|h| normalize_node(h) == account_pin) {
             let node = order.remove(idx);
             order.insert(0, node);
-        }
-    } else {
-        let preferred = normalize_node(&get_option("custom-rendezvous-server".to_owned()));
-        if !preferred.is_empty() {
-            let pref_alive = healthy.iter().any(|(h, _)| normalize_node(h) == preferred);
-            if pref_alive {
-                if let Some(idx) = order.iter().position(|h| normalize_node(h) == preferred) {
-                    let node = order.remove(idx);
-                    order.insert(0, node);
-                }
-            }
         }
     }
     // Keep the classic latency view in sync, so the API server choice and the
@@ -1127,7 +1120,7 @@ pub async fn peer_server_candidates(peer: &str) -> Vec<String> {
     // A manual node choice or an account pin stops the rolling for good.
     if preferred_server_for_peer(peer).is_none()
         && account_node_pin().is_empty()
-        && manual_node_pin().is_empty()
+        && explicit_node_pick().is_empty()
         && health.len() > 1
     {
         let offset = CONTROLLER_ROLL.fetch_add(1, Ordering::Relaxed) % health.len();
@@ -1244,6 +1237,28 @@ fn with_host_rotation<R>(f: impl FnOnce(&mut HostRotationState) -> R) -> R {
 /// node movement: manual choice always wins over rolling.
 pub fn manual_node_pin() -> String {
     normalize_node(&Config::get_option("manual-node-pin"))
+}
+
+/// The rendezvous node the user explicitly chose, either with the node picker
+/// (`manual-node-pin`) or with the server settings (`custom-rendezvous-server`
+/// set to one of the configured nodes). Empty means "no choice, roll freely".
+pub fn explicit_node_pick() -> String {
+    let manual = manual_node_pin();
+    if !manual.is_empty() {
+        return manual;
+    }
+    let custom = normalize_node(&get_option("custom-rendezvous-server".to_owned()));
+    if custom.is_empty() {
+        return String::new();
+    }
+    if Config::get_rendezvous_servers()
+        .iter()
+        .any(|s| normalize_node(s) == custom)
+    {
+        custom
+    } else {
+        String::new()
+    }
 }
 
 /// The configured server string of the node that owns the signed-in account,
